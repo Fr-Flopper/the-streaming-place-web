@@ -121,6 +121,11 @@ body.web-themed {background:radial-gradient(ellipse at 90% 0%,var(--glow),var(--
  .cinema-searchbar input{flex:1 1 100%}
  .cinema-results-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important}
 }
+
+.cover-shade{position:fixed;inset:0;z-index:10000;background:#000a;display:grid;place-items:center;padding:16px}
+.cover-dialog{width:min(440px,100%);max-height:90vh;overflow:auto;background:var(--panel,#20283b);color:var(--text,#edf2ff);border:1px solid var(--line,#ffffff30);border-radius:20px;padding:20px;box-shadow:0 12px 50px #0007}
+.cover-dialog h2{margin:0}.cover-dialog input{width:100%;margin:12px 0}.cover-actions{display:flex;flex-wrap:wrap;gap:8px}.cover-preview{display:block;max-height:210px;max-width:100%;border-radius:10px}.cover-preview[hidden]{display:none}
+.local-cover{width:100%;height:100%;object-fit:cover;border-radius:10px}.cinema-library-tile .local:has(.local-cover){position:relative;padding:0;overflow:hidden}.cinema-library-tile .local:has(.local-cover) span{position:absolute;bottom:0;background:#101522dd;width:100%;padding:8px}
 </style>
 <style>
 .brandIcon,.heroIcon{display:block;flex:none;aspect-ratio:1;overflow:visible}
@@ -344,16 +349,17 @@ const Cinema=(()=>{
   out.providers=providers.sort((a,b)=>Number(b.name==="Disney+")-Number(a.name==="Disney+"));
   return out;
  }
+ function validCover(s){return typeof s==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s)?s:""}
  function safeUrl(s){try{let u=new URL(s);return u.protocol==="https:"?u.href:""}catch{return ""}}
  function link(label,url){let a=E("a","cinema-btn primary",label);a.href=safeUrl(url)||"https://www.justwatch.com/de";if(opts.newTab){a.target="_blank";a.rel="noopener noreferrer"}return a}
- function button(label,fn,cls=""){let b=E("button","cinema-btn "+cls,label);b.type="button";b.onclick=fn;return b}
+ function button(label,fn,cls=""){let b=E("button","cinema-btn "+cls,label);b.type="button";if(label==="✏️"){b.setAttribute("aria-label","Eintrag bearbeiten");b.title="Eintrag bearbeiten"}b.onclick=fn;return b}
  function meta(x){return [x.type,x.year].filter(Boolean).join(" · ")}
  function saveButton(x){let b=button(opts.isSaved?.(x)?"✓ Gespeichert":"+ Merken",()=>{opts.onSave?.(x);b.textContent="✓ Gespeichert"},"secondary");return b}
  function close(){if(!overlay)return;overlay.remove();overlay=null;document.body.classList.remove("cinema-locked");previousFocus?.focus?.()}
  function details(item){
   let x=enrich(item);close();previousFocus=document.activeElement;
   overlay=E("div","cinema-overlay");let panel=E("div","cinema-dialog");panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");panel.setAttribute("aria-label",x.title);
-  let top=E("div","cinema-detail-art");setBackdrop(top,x.backdrop||x.poster);
+  let top=E("div","cinema-detail-art");setBackdrop(top,x.customCover||x.backdrop||x.poster);
   let closeBtn=button("✕ Schließen",close,"close");top.append(closeBtn);panel.append(top);
   let body=E("div","cinema-detail-body");body.append(E("p","cinema-kicker","TITELDETAILS"),E("h2","",x.title),E("p","cinema-meta",meta(x)));
   body.append(E("h3","","Wo kann ich das sehen?"));
@@ -375,10 +381,10 @@ const Cinema=(()=>{
    });
   }
  }
- function setBackdrop(el,url){let u=safeUrl(url);if(u)el.style.backgroundImage='linear-gradient(90deg,rgba(13,16,27,.98) 0%,rgba(13,16,27,.78) 38%,rgba(13,16,27,.12) 100%),linear-gradient(0deg,#0d101b 0%,transparent 45%),url("'+u.replaceAll('"','%22')+'")'}
+ function setBackdrop(el,url){let u=validCover(url)||safeUrl(url);if(u)el.style.backgroundImage='linear-gradient(90deg,rgba(13,16,27,.98) 0%,rgba(13,16,27,.78) 38%,rgba(13,16,27,.12) 100%),linear-gradient(0deg,#0d101b 0%,transparent 45%),url("'+u.replaceAll('"','%22')+'")'}
  function card(item){
   let x=enrich(item),b=E("button","cinema-poster");b.type="button";b.setAttribute("aria-label",x.title+" – Details öffnen");
-  let image=E("span","cinema-poster-image"),url=safeUrl(x.poster);
+  let image=E("span","cinema-poster-image"),url=validCover(x.customCover)||safeUrl(x.poster);
   if(url){let img=E("img");img.src=url;img.alt="";img.loading="lazy";img.onerror=()=>{img.remove();image.classList.add("no-image")};image.append(img)}else image.classList.add("no-image");
   image.append(E("span","cinema-poster-fallback",x.title));b.append(image,E("span","cinema-poster-title",x.title),E("span","cinema-meta",meta(x)));
   b.onclick=()=>details(x);return b
@@ -421,11 +427,15 @@ const Cinema=(()=>{
   let grid=E("div","cinema-library-grid");
   links.forEach((item,i)=>{
    let tile=E("article","cinema-library-tile");tile.append(card(item));
+   if(options.onEditCover)tile.append(button("✏️",()=>options.onEditCover("link",item,i),"secondary remove"));
    tile.append(button("Entfernen",()=>options.onRemoveLink?.(i),"secondary remove"));grid.append(tile)
   });
   files.forEach(f=>{
    let tile=E("article","cinema-library-tile"),play=button("▶ "+f.name,()=>options.onPlayFile?.(f),"local");
-   play.append(E("small","","Eigene Datei"));tile.append(play,button("Entfernen",()=>options.onRemoveFile?.(f),"secondary remove"));grid.append(tile)
+   play.append(E("small","","Eigene Datei"));
+   let cover=validCover(f.customCover);if(cover){let img=E("img","local-cover");img.src=cover;img.alt="";play.replaceChildren(img,E("span","","▶ "+f.name))}
+   tile.append(play);if(options.onEditCover)tile.append(button("✏️",()=>options.onEditCover("file",f),"secondary remove"));
+   tile.append(button("Entfernen",()=>options.onRemoveFile?.(f),"secondary remove"));grid.append(tile)
   });
   root.append(grid)
  }
@@ -449,6 +459,19 @@ renderLibrary=async function(){
  const themeNames={violet:"Violett",gold:"Sonnengelb",pink:"Pink",ocean:"Ozeanblau",forest:"Waldgrün"};
  const colors={violet:"linear-gradient(135deg,#b49aff,#62d5df)",gold:"linear-gradient(135deg,#ffd36c,#f59b45)",pink:"linear-gradient(135deg,#ff9bd1,#d99aff)",ocean:"linear-gradient(135deg,#80baff,#65e4e0)",forest:"linear-gradient(135deg,#9ee6a5,#64d7bb)"};
  const en={
+"Eintrag bearbeiten":"Edit entry",
+"Cover hochladen":"Upload cover",
+"Cover entfernen":"Remove cover",
+"Cover-Vorschau":"Cover preview",
+"Abbrechen":"Cancel",
+"Speichern":"Save",
+"Bild konnte nicht geladen werden.":"Could not load the image.",
+"Speichern fehlgeschlagen. Prüfe Titel, Link und freien Speicher.":"Could not save. Check the title, link and available storage.",
+"Neu in Version 7.1.5":"New in version 7.1.5",
+"Eigene Cover für Links und hochgeladene Dateien.":"Custom covers for links and uploaded files.",
+"Mit dem Stift kannst du Titel und Cover bearbeiten. Bei Links auch die URL.":"Use the pencil to edit titles and covers, and URLs for links.",
+"Deine bisherigen Bibliothekseinträge bleiben erhalten.":"Your existing library entries are preserved.",
+"Verstanden":"Got it",
 "Web-Bibliothek":"Web library",
 "WEB · DEUTSCHLAND":"WEB · GERMANY",
 "Dein Streaming-Portal":"Your streaming portal",
@@ -563,5 +586,48 @@ renderLibrary=async function(){
   }
  }).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["placeholder","aria-label","title"]});
  const originalConfirm=window.confirm.bind(window);window.confirm=s=>originalConfirm(translate(String(s)));
+})();
+</script>
+<script>(()=>{
+ const android=!!document.getElementById("mediaForm");
+ async function imageData(file){
+  if(!file?.type.startsWith("image/"))throw Error();
+  let img=await createImageBitmap(file),scale=Math.min(1,800/img.width,1200/img.height);
+  let c=document.createElement("canvas");c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);img.close();return c.toDataURL("image/jpeg",.78);
+ }
+ function edit(kind,item,index){
+  let shade=document.createElement("div");shade.className="cover-shade";
+  let box=document.createElement("div");box.className="cover-dialog";box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label","Eintrag bearbeiten");
+  function el(tag,text){let n=document.createElement(tag);if(text)n.textContent=text;return n}
+  let h=el("h2","Eintrag bearbeiten"),label=el("label","Titel"),name=el("input");name.value=item.title||item.name||"";label.append(name);
+  box.append(h,label);
+  let url;if(kind==="link"){let l=el("label","Link"),u=el("input");u.type="url";u.value=item.url;l.append(u);box.append(l);url=u}
+  let cl=el("label","Cover hochladen"),file=el("input");file.type="file";file.accept="image/*";cl.append(file);box.append(cl);
+  let preview=el("img");preview.className="cover-preview";preview.alt="Cover-Vorschau";let cover=item.customCover||"";
+  if(cover)preview.src=cover;else preview.hidden=true;
+  let status=el("p");status.setAttribute("role","status");let pending=Promise.resolve();
+  file.onchange=()=>{if(!file.files[0])return;pending=imageData(file.files[0]).then(d=>{cover=d;preview.src=d;preview.hidden=false;status.textContent=""}).catch(()=>{status.textContent="Bild konnte nicht geladen werden.";throw Error()});pending.catch(()=>{})};
+  let actions=el("div");actions.className="cover-actions";
+  let previous=document.activeElement,close=()=>{shade.remove();previous?.focus()};
+  function button(label,fn){let b=el("button",label);b.type="button";b.onclick=fn;actions.append(b)}
+  button("Speichern",async()=>{
+   try{
+    await pending;let title=name.value.trim();if(!title)throw Error();
+    let next={...item,customCover:cover};
+    if(kind==="link"){
+     let u=new URL(url.value);if(!["https:","http:"].includes(u.protocol))throw Error();
+     next.title=title;next.url=u.href;let all=[...saved];all[index]=next;write("saved",all);saved[index]=next;
+    }else{
+     next.name=title;if(android)await mediaOperation("readwrite",s=>s.put(next));else await mediaOp("readwrite",s=>s.put(next));
+    }
+    close();if(android)await refreshCollection();else await renderLibrary();
+   }catch{status.textContent="Speichern fehlgeschlagen. Prüfe Titel, Link und freien Speicher."}
+  });
+  button("Cover entfernen",()=>{cover="";file.value="";pending=Promise.resolve();preview.hidden=true;preview.removeAttribute("src")});
+  button("Abbrechen",close);box.append(preview,status,actions);shade.append(box);shade.onclick=e=>{if(e.target===shade)close()};shade.onkeydown=e=>{if(e.key==="Escape")close()};document.body.append(shade);name.focus();
+ }
+ let original=Cinema.collection;
+ Cinema.collection=function(root,links,files,options){return original(root,links,files,{...options,onEditCover:edit})};
 })();
 </script></body></html>
